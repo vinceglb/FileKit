@@ -80,7 +80,7 @@ Columns: **And** Android · **iOS** · **mac** macOS · **JVM** JVM desktop · *
 | Feature | Android | iOS | macOS | JVM | Web |
 | --- | :-: | :-: | :-: | :-: | :-: |
 | `rememberFilePickerLauncher`, `rememberDirectoryPickerLauncher` | ✅ | ✅ | ✅ | ✅ | ✅ <sup>13</sup> |
-| `rememberFileSaverLauncher` | ✅ | ✅ | ✅ | ✅ | ❌ |
+| `rememberFileSaverLauncher` | ✅ | ✅ | ✅ | ✅ | ⚠️ <sup>17</sup> |
 | `rememberCameraPickerLauncher`, `rememberShareFileLauncher` | ✅ | ✅ | ❌ | ❌ | ❌ |
 | `PlatformFile.toImageBitmap()`, `ImageBitmap.encodeToByteArray()` | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [Coil](/integrations/coil) `AsyncImage(model = platformFile)` | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -130,6 +130,6 @@ Keep only the targets your project declares, and add others (such as `macosMain`
 14. **Mobile savers:** on Android, several `allowedExtensions` fall back to the `*/*` MIME type. On iOS, `allowedExtensions` is ignored.
 15. **iOS dialog settings:** the presenter view controller and asset representation mode are applied; `title` and `canCreateDirectories` are currently ignored.
 16. **Web serialization compiles but fails:** `PlatformFileSerializer` is declared for JS and Wasm, but serializing or deserializing a `PlatformFile` throws at runtime. Store something else, such as the file name or bytes.
-17. **Web file saver is experimental.** JS and Wasm use the File System Access API save picker when available; otherwise, writing to the destination downloads the bytes. A browser user action is required to open the picker. `directory` and dialog settings are ignored, and the Compose `rememberFileSaverLauncher` is not available on web.
+17. **Web file saver is experimental.** JS and Wasm use the File System Access API save picker when available; otherwise, writing to the destination downloads the bytes. A browser user action is required to open the picker. `directory` and dialog settings are ignored. Both `FileKit.openFileSaver()` and the Compose `rememberFileSaverLauncher` are available on web and require `@OptIn(ExperimentalFileKitApi::class)`.
 
 Something wrong or missing? [Open an issue](https://github.com/vinceglb/FileKit/issues) and include the platform and FileKit version.
