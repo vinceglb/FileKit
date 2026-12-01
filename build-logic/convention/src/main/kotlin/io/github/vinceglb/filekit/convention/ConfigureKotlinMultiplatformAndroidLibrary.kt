@@ -11,7 +11,11 @@ internal fun Project.configureKotlinMultiplatformAndroidLibrary(
 ) = extension.apply {
     namespace = modulePackage
     minSdk = libs.findVersion("android-minSdk").get().requiredVersion.toInt()
-    compileSdk = libs.findVersion("android-compileSdk").get().requiredVersion.toInt()
+    compileSdk {
+        version = release(libs.findVersion("android-compileSdk").get().requiredVersion.toInt()) {
+            minorApiLevel = libs.findVersion("android-compileSdkMinor").get().requiredVersion.toInt()
+        }
+    }
 
     // Exclude unwanted META-INF files to avoid packaging conflicts
     packaging {
