@@ -4,17 +4,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import io.github.vinceglb.filekit.ExperimentalFileKitApi
-import io.github.vinceglb.filekit.FileKit
 import io.github.vinceglb.filekit.PlatformFile
 import io.github.vinceglb.filekit.dialogs.FileKitDialogException
 import io.github.vinceglb.filekit.dialogs.FileKitDialogSettings
-import io.github.vinceglb.filekit.dialogs.openFileSaver
 import io.github.vinceglb.filekit.extension
 import io.github.vinceglb.filekit.write
 import io.github.vinceglb.filekit.writeString
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
+import io.github.vinceglb.filekit.dialogs.compose.rememberFileSaverLauncher as rememberFileKitSaverLauncher
 
 @OptIn(ExperimentalFileKitApi::class)
 @Composable
@@ -24,8 +23,32 @@ internal actual fun rememberFileSaverLauncher(
     onResult: (PlatformFile?) -> Unit,
 ): FileSaverLauncher {
     val scope = rememberCoroutineScope()
+    val launcher = rememberFileKitSaverLauncher(
+        dialogSettings = dialogSettings,
+        onError = onError,
+        onResult = { file ->
+            if (file == null) {
+                onResult(null)
+            } else {
+                scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                    try {
+                        if (file.extension.equals("pdf", ignoreCase = true)) {
+                            file.write(createSamplePdf())
+                        } else {
+                            file.writeString("FileKit web file saver sample")
+                        }
+                        onResult(file)
+                    } catch (failure: CancellationException) {
+                        throw failure
+                    } catch (failure: Exception) {
+                        onError(FileKitDialogException("Could not write the selected file", failure))
+                    }
+                }
+            }
+        },
+    )
 
-    return remember(scope, dialogSettings, onError, onResult) {
+    return remember(launcher) {
         object : FileSaverLauncher {
             override val isSupported: Boolean = true
             override val supportsDirectorySelection: Boolean = false
@@ -39,32 +62,12 @@ internal actual fun rememberFileSaverLauncher(
                 allowedExtensions: Set<String>?,
                 directory: PlatformFile?,
             ) {
-                // Run up to showSaveFilePicker() synchronously to preserve the click's user activation.
-                scope.launch(start = CoroutineStart.UNDISPATCHED) {
-                    try {
-                        val file = FileKit.openFileSaver(
-                            suggestedName = suggestedName,
-                            defaultExtension = defaultExtension,
-                            allowedExtensions = allowedExtensions,
-                            directory = directory,
-                            dialogSettings = dialogSettings,
-                        )
-                        if (file != null) {
-                            if (file.extension.equals("pdf", ignoreCase = true)) {
-                                file.write(createSamplePdf())
-                            } else {
-                                file.writeString("FileKit web file saver sample")
-                            }
-                        }
-                        onResult(file)
-                    } catch (failure: FileKitDialogException) {
-                        onError(failure)
-                    } catch (failure: CancellationException) {
-                        throw failure
-                    } catch (failure: Exception) {
-                        onError(FileKitDialogException("Could not write the selected file", failure))
-                    }
-                }
+                launcher.launch(
+                    suggestedName = suggestedName,
+                    defaultExtension = defaultExtension,
+                    allowedExtensions = allowedExtensions,
+                    directory = directory,
+                )
             }
         }
     }
