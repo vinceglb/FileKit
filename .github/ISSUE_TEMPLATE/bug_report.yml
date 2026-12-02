@@ -54,7 +54,7 @@ body:
       placeholder: |
         - OS / device: Android 15, Pixel 8
         - Kotlin: 2.4.21
-        - Compose Multiplatform: 1.12.2
+        - Compose Multiplatform: 1.13.0
     validations:
       required: true
 
