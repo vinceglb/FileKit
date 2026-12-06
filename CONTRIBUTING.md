@@ -100,7 +100,7 @@ FileKit follows the [Kotlin coding conventions](https://kotlinlang.org/docs/codi
 indentation, trailing commas where helpful, and `UpperCamelCase` for public types. Composable functions are
 PascalCase and take a `modifier` parameter when they render UI. Name files after their primary type.
 
-Formatting is enforced by [ktlint](https://pinterest.github.io/ktlint/) with the
+Formatting is enforced by [ktlint](https://ktlint.github.io/ktlint/) with the
 [Compose rules](https://github.com/mrmans0n/compose-rules). The CI lint job is the source of truth for the versions:
 
 ```shell
