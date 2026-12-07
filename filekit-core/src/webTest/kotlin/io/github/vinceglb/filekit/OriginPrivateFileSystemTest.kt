@@ -10,6 +10,7 @@ package io.github.vinceglb.filekit
 import io.github.vinceglb.filekit.exceptions.FileKitException
 import io.github.vinceglb.filekit.utils.createTestFile
 import kotlinx.coroutines.test.runTest
+import kotlin.js.Promise
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
@@ -234,6 +235,37 @@ class OriginPrivateFileSystemTest {
 
         assertFailsWith<FileKitException> { file.writeString("Bye") }
         assertFailsWith<FileKitException> { file.delete() }
+    }
+
+    @Test
+    fun writeToStream_whenWriteFails_abortsWithoutClosing() = runTest {
+        val writeException = IllegalStateException("Write failed")
+        var abortCalled = false
+        var closeCalled = false
+
+        val writable = object : FileSystemWritableFileStream {
+            override fun write(data: JsAny): Promise<JsAny?> {
+                return Promise.reject(writeException.toJsReference().unsafeCast())
+            }
+
+            override fun close(): Promise<JsAny?> {
+                closeCalled = true
+                return Promise.resolve(null)
+            }
+
+            override fun abort(): Promise<JsAny?> {
+                abortCalled = true
+                return Promise.resolve(null)
+            }
+        }
+
+        val exception = assertFails {
+            writeToStream(writable, byteArrayOf(1, 2, 3))
+        }
+
+        assertTrue(abortCalled)
+        assertFalse(closeCalled)
+        assertEquals(writeException.message, exception.message)
     }
 
     private suspend fun createTestDirectory(name: String): PlatformFile {

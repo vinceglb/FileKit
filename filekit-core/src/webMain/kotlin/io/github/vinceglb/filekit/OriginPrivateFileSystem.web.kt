@@ -184,8 +184,10 @@ internal suspend fun WebFile.SaveDestination.write(bytes: ByteArray) {
 }
 
 @OptIn(ExperimentalWasmJsInterop::class)
-private suspend fun writeFile(handle: FileSystemFileHandle, bytes: ByteArray): BrowserFile {
-    val writable = handle.createWritable().await()
+internal suspend fun writeToStream(
+    writable: FileSystemWritableFileStream,
+    bytes: ByteArray,
+) {
     try {
         writable.write(bytes.toWebBytes()).await()
         withContext(NonCancellable) {
@@ -201,6 +203,12 @@ private suspend fun writeFile(handle: FileSystemFileHandle, bytes: ByteArray): B
         }
         throw throwable
     }
+}
+
+@OptIn(ExperimentalWasmJsInterop::class)
+private suspend fun writeFile(handle: FileSystemFileHandle, bytes: ByteArray): BrowserFile {
+    val writable = handle.createWritable().await()
+    writeToStream(writable, bytes)
     return handle.getFile().await()
 }
 
