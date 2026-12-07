@@ -3,10 +3,9 @@
 package io.github.vinceglb.filekit
 
 import io.github.vinceglb.filekit.exceptions.FileKitException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.await
-import kotlin.js.ExperimentalWasmJsInterop
-import kotlin.js.JsAny
-import kotlin.js.JsName
+import kotlinx.coroutines.withContext
 import kotlin.js.Promise
 
 /**
@@ -189,8 +188,18 @@ private suspend fun writeFile(handle: FileSystemFileHandle, bytes: ByteArray): B
     val writable = handle.createWritable().await()
     try {
         writable.write(bytes.toWebBytes()).await()
-    } finally {
-        writable.close().await()
+        withContext(NonCancellable) {
+            writable.close().await()
+        }
+    } catch (throwable: Throwable) {
+        withContext(NonCancellable) {
+            try {
+                writable.abort().await()
+            } catch (abortCause: Throwable) {
+                throwable.addSuppressed(abortCause)
+            }
+        }
+        throw throwable
     }
     return handle.getFile().await()
 }
@@ -279,6 +288,8 @@ internal external interface FileSystemWritableFileStream : JsAny {
     fun write(data: JsAny): Promise<JsAny?>
 
     fun close(): Promise<JsAny?>
+
+    fun abort(): Promise<JsAny?>
 }
 
 @OptIn(ExperimentalWasmJsInterop::class)
