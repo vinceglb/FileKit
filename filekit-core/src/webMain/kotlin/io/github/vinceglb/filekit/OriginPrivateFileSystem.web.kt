@@ -3,10 +3,9 @@
 package io.github.vinceglb.filekit
 
 import io.github.vinceglb.filekit.exceptions.FileKitException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.await
-import kotlin.js.ExperimentalWasmJsInterop
-import kotlin.js.JsAny
-import kotlin.js.JsName
+import kotlinx.coroutines.withContext
 import kotlin.js.Promise
 
 /**
@@ -170,13 +169,47 @@ private suspend fun WebFile.OriginPrivateDirectory.directory(
  */
 @OptIn(ExperimentalWasmJsInterop::class)
 internal suspend fun WebFile.OriginPrivateFile.write(bytes: ByteArray) {
-    val writable = handle.createWritable().await()
+    updateSnapshot(writeFile(handle, bytes))
+}
+
+@OptIn(ExperimentalWasmJsInterop::class)
+internal suspend fun WebFile.SaveDestination.write(bytes: ByteArray) {
+    val fileHandle = handle
+    if (fileHandle == null) {
+        FileKit.download(bytes, name)
+        updateDownloaded(bytes)
+    } else {
+        updateSnapshot(writeFile(fileHandle, bytes))
+    }
+}
+
+@OptIn(ExperimentalWasmJsInterop::class)
+internal suspend fun writeToStream(
+    writable: FileSystemWritableFileStream,
+    bytes: ByteArray,
+) {
     try {
         writable.write(bytes.toWebBytes()).await()
-    } finally {
-        writable.close().await()
+        withContext(NonCancellable) {
+            writable.close().await()
+        }
+    } catch (throwable: Throwable) {
+        withContext(NonCancellable) {
+            try {
+                writable.abort().await()
+            } catch (abortCause: Throwable) {
+                throwable.addSuppressed(abortCause)
+            }
+        }
+        throw throwable
     }
-    updateSnapshot(handle.getFile().await())
+}
+
+@OptIn(ExperimentalWasmJsInterop::class)
+private suspend fun writeFile(handle: FileSystemFileHandle, bytes: ByteArray): BrowserFile {
+    val writable = handle.createWritable().await()
+    writeToStream(writable, bytes)
+    return handle.getFile().await()
 }
 
 @OptIn(ExperimentalWasmJsInterop::class)
@@ -263,6 +296,8 @@ internal external interface FileSystemWritableFileStream : JsAny {
     fun write(data: JsAny): Promise<JsAny?>
 
     fun close(): Promise<JsAny?>
+
+    fun abort(): Promise<JsAny?>
 }
 
 @OptIn(ExperimentalWasmJsInterop::class)

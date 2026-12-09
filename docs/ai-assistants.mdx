@@ -91,6 +91,6 @@ If your project uses an `AGENTS.md`, `CLAUDE.md`, `.cursor/rules`, or Copilot in
   `FileKitPickerState.Cancelled`. Prefer Compose launcher overloads that take `onError`.
 - Platform setup: `FileKit.init(appId = ...)` on JVM desktop, Linux native, and Windows native before using app
   directories. On Android, `FileKit.init(activity)` before calling suspend dialog APIs (Compose launchers do it for you).
-- Some APIs are platform-specific (for example, the file saver is not available on JS/Wasm; use `FileKit.download`).
+- The experimental `FileKit.openFileSaver()` suspend API and Compose `rememberFileSaverLauncher()` are available on JS/Wasm: they use the browser save picker when available and download on write otherwise. Invoke them directly during a user action; both web APIs require `@OptIn(ExperimentalFileKitApi::class)`. Use `FileKit.download` for a direct download.
   Check https://filekit.mintlify.app/platform-support before using an API in `commonMain`.
 ```

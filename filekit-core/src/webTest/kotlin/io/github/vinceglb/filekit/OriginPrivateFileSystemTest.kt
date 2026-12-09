@@ -1,11 +1,16 @@
 @file:Suppress("ktlint:standard:function-naming", "TestFunctionName")
-@file:OptIn(ExperimentalFileKitApi::class)
+@file:OptIn(
+    ExperimentalFileKitApi::class,
+    FileKitCoreInternalApi::class,
+    kotlin.js.ExperimentalWasmJsInterop::class,
+)
 
 package io.github.vinceglb.filekit
 
 import io.github.vinceglb.filekit.exceptions.FileKitException
 import io.github.vinceglb.filekit.utils.createTestFile
 import kotlinx.coroutines.test.runTest
+import kotlin.js.JsAny
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
@@ -15,6 +20,20 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Instant
+
+private fun failingWritableOverride(): JsAny = js(
+    "({ write: function() { return Promise.reject(new Error('Write failed')); }, " +
+        "close: function() { globalThis.__filekitWritableCloseCalled = true; return Promise.resolve(null); }, " +
+        "abort: function() { globalThis.__filekitWritableAbortCalled = true; return Promise.resolve(null); } })",
+)
+
+private fun resetWritableProbe(): Unit = js(
+    "(() => { globalThis.__filekitWritableCloseCalled = false; globalThis.__filekitWritableAbortCalled = false; })()",
+)
+
+private fun writableCloseCalled(): Boolean = js("globalThis.__filekitWritableCloseCalled === true")
+
+private fun writableAbortCalled(): Boolean = js("globalThis.__filekitWritableAbortCalled === true")
 
 class OriginPrivateFileSystemTest {
     @Test
@@ -51,6 +70,40 @@ class OriginPrivateFileSystemTest {
             assertEquals(5L, file.size())
             assertTrue(file.lastModified() > Instant.fromEpochMilliseconds(0))
             assertEquals("write/hello.txt", file.path)
+        } finally {
+            directory.delete(recursively = true)
+        }
+    }
+
+    @Test
+    fun PlatformFile_writeSaveDestinationWithoutHandle_downloadsAndKeepsLastContentReadable() = runTest {
+        val destination = createSaveDestination(handle = null, name = "report.txt")
+
+        assertTrue(destination.isRegularFile())
+        assertFalse(destination.isDirectory())
+        assertNull(destination.parent())
+        assertTrue(destination.readBytes().isEmpty())
+
+        destination.writeString("Saved content")
+
+        assertEquals("Saved content", destination.readString())
+        assertEquals(13L, destination.size())
+        assertTrue(destination.lastModified() > Instant.fromEpochMilliseconds(0))
+    }
+
+    @Test
+    fun PlatformFile_writeSaveDestinationWithHandle_updatesContentAndMetadata() = runTest {
+        val directory = createTestDirectory("save-destination")
+        try {
+            val selectedFile = directory.resolveFile("report.txt", create = true)
+            val handle = (selectedFile.webFile as WebFile.OriginPrivateFile).handle
+            val destination = createSaveDestination(handle = handle, name = selectedFile.name)
+
+            destination.writeString("Saved content")
+
+            assertEquals("Saved content", destination.readString())
+            assertEquals(13L, destination.size())
+            assertTrue(destination.lastModified() > Instant.fromEpochMilliseconds(0))
         } finally {
             directory.delete(recursively = true)
         }
@@ -196,6 +249,20 @@ class OriginPrivateFileSystemTest {
 
         assertFailsWith<FileKitException> { file.writeString("Bye") }
         assertFailsWith<FileKitException> { file.delete() }
+    }
+
+    @Test
+    fun writeToStream_whenWriteFails_abortsWithoutClosing() = runTest {
+        resetWritableProbe()
+
+        val writable = failingWritableOverride().unsafeCast<FileSystemWritableFileStream>()
+        val exception = assertFails {
+            writeToStream(writable, byteArrayOf(1, 2, 3))
+        }
+
+        assertTrue(writableAbortCalled())
+        assertFalse(writableCloseCalled())
+        assertTrue(exception.toString().contains("Write failed"))
     }
 
     private suspend fun createTestDirectory(name: String): PlatformFile {
