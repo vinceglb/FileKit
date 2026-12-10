@@ -2,11 +2,11 @@ package io.github.vinceglb.filekit.dialogs
 
 import io.github.vinceglb.filekit.FileKit
 import io.github.vinceglb.filekit.PlatformFile
+import io.github.vinceglb.filekit.dialogs.FileKitDialog.activeDismissDelegates
 import io.github.vinceglb.filekit.dialogs.FileKitDialog.cameraControllerDelegate
 import io.github.vinceglb.filekit.dialogs.FileKitDialog.documentPickerDelegate
 import io.github.vinceglb.filekit.dialogs.FileKitDialog.phPickerDelegate
 import io.github.vinceglb.filekit.dialogs.FileKitDialog.phPickerDismissDelegate
-import io.github.vinceglb.filekit.dialogs.FileKitDialog.pickerDismissDelegate
 import io.github.vinceglb.filekit.dialogs.util.CameraControllerDelegate
 import io.github.vinceglb.filekit.dialogs.util.CameraPresenterWindow
 import io.github.vinceglb.filekit.dialogs.util.DocumentPickerDelegate
@@ -83,8 +83,31 @@ private object FileKitDialog {
     lateinit var documentPickerDelegate: DocumentPickerDelegate
     lateinit var phPickerDelegate: PhPickerDelegate
     lateinit var phPickerDismissDelegate: PhPickerDismissDelegate
-    lateinit var pickerDismissDelegate: PickerDismissDelegate
     lateinit var cameraControllerDelegate: CameraControllerDelegate
+
+    // Retain each presentation's dismissal delegate until its coroutine finishes or is cancelled
+    val activeDismissDelegates = mutableSetOf<PickerDismissDelegate>()
+}
+
+private suspend inline fun <T> suspendWithDismissDelegate(
+    crossinline block: (
+        continuation: CancellableContinuation<T>,
+        attachDismissDelegate: (UIViewController, () -> Unit) -> Unit,
+    ) -> Unit,
+): T {
+    var dismissDelegate: PickerDismissDelegate? = null
+    return try {
+        suspendCancellableCoroutine { continuation ->
+            block(continuation) { controller, onDismissed ->
+                val delegate = PickerDismissDelegate(onDismissed = onDismissed)
+                dismissDelegate = delegate
+                activeDismissDelegates.add(delegate)
+                controller.presentationController?.delegate = delegate
+            }
+        }
+    } finally {
+        dismissDelegate?.let { activeDismissDelegates.remove(it) }
+    }
 }
 
 private fun <T> CancellableContinuation<T>.resumeIfActive(value: T) {
@@ -164,7 +187,7 @@ internal actual suspend fun FileKit.platformOpenFileSaver(
     directory: PlatformFile?,
     dialogSettings: FileKitDialogSettings,
 ): PlatformFile? = withContext(Dispatchers.Main) {
-    suspendCancellableCoroutine { continuation ->
+    suspendWithDismissDelegate { continuation, attachDismissDelegate ->
         // Create a picker delegate
         documentPickerDelegate = DocumentPickerDelegate(
             onFilesPicked = { urls ->
@@ -183,9 +206,6 @@ internal actual suspend fun FileKit.platformOpenFileSaver(
             onPickerCancelled = {
                 continuation.resumeIfActive(null)
             },
-        )
-        pickerDismissDelegate = PickerDismissDelegate(
-            onDismissed = { continuation.resumeIfActive(null) },
         )
 
         // the suggestedName cannot include "/" because the OS interprets it as a directory separator.
@@ -234,7 +254,7 @@ internal actual suspend fun FileKit.platformOpenFileSaver(
 
         // Assign the delegate to the picker controller
         pickerController.delegate = documentPickerDelegate
-        pickerController.presentationController?.delegate = pickerDismissDelegate
+        attachDismissDelegate(pickerController) { continuation.resumeIfActive(null) }
 
         // Present the picker controller
         presenter.presentViewController(
@@ -313,7 +333,7 @@ public actual suspend fun FileKit.openCameraPicker(
                 requestedCamera = requestedCamera,
             )
 
-            suspendCancellableCoroutine<UIImage?> { continuation ->
+            suspendWithDismissDelegate<UIImage?> { continuation, attachDismissDelegate ->
                 cameraControllerDelegate = CameraControllerDelegate(
                     onImagePicked = { image ->
                         try {
@@ -328,14 +348,11 @@ public actual suspend fun FileKit.openCameraPicker(
                     },
                     onPickerCancelled = { continuation.resumeIfActive(null) },
                 )
-                pickerDismissDelegate = PickerDismissDelegate(
-                    onDismissed = { continuation.resumeIfActive(null) },
-                )
 
                 val pickerController = UIImagePickerController()
                 pickerController.sourceType = cameraSource
                 pickerController.delegate = cameraControllerDelegate
-                pickerController.presentationController?.delegate = pickerDismissDelegate
+                attachDismissDelegate(pickerController) { continuation.resumeIfActive(null) }
 
                 presentation.cameraDevice?.let { pickerController.cameraDevice = it }
 
@@ -563,14 +580,11 @@ private suspend fun callPicker(
     directory: PlatformFile?,
     dialogSettings: FileKitDialogSettings,
 ): List<NSURL>? = withContext(Dispatchers.Main) {
-    suspendCancellableCoroutine { continuation ->
+    suspendWithDismissDelegate { continuation, attachDismissDelegate ->
         // Create a picker delegate
         documentPickerDelegate = DocumentPickerDelegate(
             onFilesPicked = { urls -> continuation.resumeIfActive(urls) },
             onPickerCancelled = { continuation.resumeIfActive(null) },
-        )
-        pickerDismissDelegate = PickerDismissDelegate(
-            onDismissed = { continuation.resumeIfActive(null) },
         )
 
         // Create a picker controller
@@ -584,7 +598,7 @@ private suspend fun callPicker(
 
         // Assign the delegate to the picker controller
         pickerController.delegate = documentPickerDelegate
-        pickerController.presentationController?.delegate = pickerDismissDelegate
+        attachDismissDelegate(pickerController) { continuation.resumeIfActive(null) }
 
         // Present the picker controller
         presentApplePickerController(
